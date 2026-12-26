@@ -1,0 +1,12 @@
+schema = 1
+id = "media"
+name = "Media"
+version = "1.0.0"
+kind = "external"
+description = "Optional GIF, QOI, and TinyVG image/vector codecs"
+repo = "https://github.com/reflet-cpp/reflet-media.git"
+cmake_target = "Reflet::Kit::Media"
+cmake_package = "RefletKitMedia"
+headers_prefix = "reflet_kits/media"
+min_reflet_abi = 1
+depends = ["Reflet::Graphics"]
