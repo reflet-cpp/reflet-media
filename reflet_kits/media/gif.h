@@ -337,6 +337,7 @@ namespace reflet {
     }
 
     /// @brief Load GIF from compile-time ImageEntry asset.
+    /// Keeps `atlas_id = kStandaloneTextureAtlasId` and full `[0,1]` UVs because `GifAnimation` owns its texture.
     bool loadFromRegistry(const images::ImageEntry* entry) noexcept {
       if (!entry || !entry->file || !entry->file->valid()) {
         return false;
@@ -344,13 +345,13 @@ namespace reflet {
       const bool ok = loadFromEmbedded(*entry->file);
       if (ok) {
         for (std::size_t i = 0; i < anim_.frameCount(); ++i) {
-          frames_[i].region.atlas_x = entry->atlas_x;
-          frames_[i].region.atlas_y = entry->atlas_y;
-          frames_[i].region.atlas_id = entry->atlas_id;
-          frames_[i].region.u0 = entry->u0;
-          frames_[i].region.v0 = entry->v0;
-          frames_[i].region.u1 = entry->u1;
-          frames_[i].region.v1 = entry->v1;
+          frames_[i].region.atlas_x = 0.0f;
+          frames_[i].region.atlas_y = 0.0f;
+          frames_[i].region.atlas_id = kStandaloneTextureAtlasId;
+          frames_[i].region.u0 = 0.0f;
+          frames_[i].region.v0 = 0.0f;
+          frames_[i].region.u1 = 1.0f;
+          frames_[i].region.v1 = 1.0f;
         }
       }
       return ok;
@@ -362,6 +363,7 @@ namespace reflet {
     }
 
     /// @brief Load GIF from an ImageRegion backed by an embedded file.
+    /// Keeps `atlas_id = kStandaloneTextureAtlasId` and full `[0,1]` UVs because `GifAnimation` owns its texture.
     bool loadFromRegistry(const ImageRegion& region) noexcept {
       if (!region.file || !region.file->valid()) {
         return false;
@@ -369,7 +371,13 @@ namespace reflet {
       const bool ok = loadFromEmbedded(*region.file);
       if (ok) {
         for (std::size_t i = 0; i < anim_.frameCount(); ++i) {
-          frames_[i].region = region;
+          frames_[i].region.atlas_x = 0.0f;
+          frames_[i].region.atlas_y = 0.0f;
+          frames_[i].region.atlas_id = kStandaloneTextureAtlasId;
+          frames_[i].region.u0 = 0.0f;
+          frames_[i].region.v0 = 0.0f;
+          frames_[i].region.u1 = 1.0f;
+          frames_[i].region.v1 = 1.0f;
         }
       }
       return ok;
@@ -430,20 +438,21 @@ namespace reflet {
       }
 
       if (!bgfx::isValid(gpu_texture_)) {
+        // Pass nullptr so bgfx allocates a mutable texture that subsequent updateTexture2D() calls can refresh.
         const bgfx::TextureHandle tex =
             bgfx::createTexture2D(static_cast<uint16_t>(width_), static_cast<uint16_t>(height_), false, 1,
-                                  bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, mem);
+                                  bgfx::TextureFormat::RGBA8, BGFX_SAMPLER_U_CLAMP | BGFX_SAMPLER_V_CLAMP, nullptr);
         if (!bgfx::isValid(tex)) {
           return false;
         }
         gpu_texture_ = tex;
         texture_generation_ = DeviceResource::currentGeneration();
         device_guard_.attach<&GifAnimation::destroyGpuTexture>(this);
-      } else {
-        bgfx::updateTexture2D(gpu_texture_, 0, 0, 0, 0, static_cast<uint16_t>(width_), static_cast<uint16_t>(height_),
-                              mem);
       }
+      bgfx::updateTexture2D(gpu_texture_, 0, 0, 0, 0, static_cast<uint16_t>(width_), static_cast<uint16_t>(height_),
+                            mem);
       uploaded_frame_index_ = active_idx;
+      ++texture_version_;
       return true;
     }
 
@@ -460,9 +469,15 @@ namespace reflet {
           bgfx::destroy(gpu_texture_);
         }
         gpu_texture_ = BGFX_INVALID_HANDLE;
+        ++texture_version_;
       }
       texture_generation_ = 0u;
       uploaded_frame_index_ = kInvalidFrameIndex;
+    }
+
+    /// @brief Returns the monotonic texture content version bumped on every frame upload or texture destroy.
+    [[nodiscard]] uint64_t textureVersion() const noexcept {
+      return texture_version_;
     }
 
     /// @brief Returns the owned GPU texture handle (or `BGFX_INVALID_HANDLE` if not uploaded / stale).
@@ -497,6 +512,29 @@ namespace reflet {
     /// @brief Stops GIF playback and rewinds to frame 0.
     GifAnimation& stop() noexcept {
       anim_.stop();
+      return *this;
+    }
+    /// @brief Seeks to `frame_index` (clamped to `[0, frameCount() - 1]`) without heap allocation.
+    /// Preserves the current playing/paused state; call `syncGpuTexture()` before sampling `texture()`.
+    GifAnimation& seek(std::size_t frame_index) noexcept {
+      const std::size_t n = anim_.frameCount();
+      if (n == 0u) {
+        return *this;
+      }
+      const std::size_t target = std::min(frame_index, n - 1u);
+      const bool was_playing = anim_.isPlaying();
+      const bool was_looping = anim_.isLooping();
+      anim_.stop();
+      anim_.loop(false);
+      anim_.play();
+      for (std::size_t i = 0u; i < target; ++i) {
+        const int d = frames_[i].delay_ms > 0 ? frames_[i].delay_ms : detail::kDefaultGifDelayMs;
+        anim_.update(d);
+      }
+      anim_.loop(was_looping);
+      if (!was_playing) {
+        anim_.pause();
+      }
       return *this;
     }
     /// @brief Enables or disables playback looping.
@@ -645,6 +683,7 @@ namespace reflet {
     int loop_count_{0};
     bgfx::TextureHandle gpu_texture_ = BGFX_INVALID_HANDLE;
     uint64_t texture_generation_{0u};
+    uint64_t texture_version_{0u};
     std::size_t uploaded_frame_index_{kInvalidFrameIndex};
     DeviceResourceGuard device_guard_{};
   };
