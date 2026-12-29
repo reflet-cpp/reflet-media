@@ -322,12 +322,18 @@ namespace reflet {
       return blob.valid() && loadFromMemory(blob.bytes(), max_decoded_bytes);
     }
 
-    /// @brief Load GIF from baked EmbeddedFile asset.
+    /// @brief Load GIF from baked EmbeddedFile asset (transparently decompresses LZ4 when enabled).
     bool loadFromEmbedded(const EmbeddedFile& file, std::size_t max_decoded_bytes = 0u) noexcept {
       if (!file.valid()) {
         return false;
       }
-      const bool ok = loadFromMemory(file.bytes(), max_decoded_bytes);
+      bool ok = false;
+      if (!file.isCompressed()) {
+        ok = loadFromMemory(file.bytes(), max_decoded_bytes);
+      } else {
+        std::vector<uint8_t> decoded(file.decodedSize());
+        ok = file.decodeInto(decoded) && loadFromMemory(decoded, max_decoded_bytes);
+      }
       if (ok) {
         for (std::size_t i = 0; i < anim_.frameCount(); ++i) {
           frames_[i].region.file = &file;
