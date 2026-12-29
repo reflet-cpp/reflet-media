@@ -36,13 +36,15 @@ if(COMMAND reflet_kit_register_tests)
     CTEST_NAME RefletKitMediaTests
     SOURCES tests/test_asset_formats.cpp
   )
-  reflet_kit_register_tests(RefletKitMedia
-    APPEND_TO reflet_kit_media_tests
-    REQUIRES_TARGETS RefletImageData RefletMultiAtlasTestData
-    SOURCES tests/test_images_and_animated_icons.cpp
-    DEPENDS RefletImageData RefletMultiAtlasTestData
-    COMPILE_DEFINITIONS REFLET_TEST_IMAGES_DIR="${PROJECT_SOURCE_DIR}/reflet_tests/resources/images"
-  )
+  if(REFLET_EMBED_DEFAULT_IMAGES)
+    reflet_kit_register_tests(RefletKitMedia
+      APPEND_TO reflet_kit_media_tests
+      REQUIRES_TARGETS RefletImageData RefletMultiAtlasTestData
+      SOURCES tests/test_images_and_animated_icons.cpp
+      DEPENDS RefletImageData RefletMultiAtlasTestData
+      COMPILE_DEFINITIONS REFLET_TEST_IMAGES_DIR="${PROJECT_SOURCE_DIR}/reflet_tests/resources/images"
+    )
+  endif()
 endif()
 
 if(COMMAND reflet_kit_register_benchmarks)
